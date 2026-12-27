@@ -2275,24 +2275,20 @@ export const PROVIDER_LIFECYCLE_COVERAGE: Readonly<
     stages: {
       launch: covered(
         test(
-          "tests/boundary/providers/RizinDebugSessionCoverage.part2.test.ts",
-          "maps injected spawn errors and startup protocol failure",
+          "tests/boundary/providers/RizinDebugSession.test.ts",
+          "reports a missing or failed Rizin executable as unavailable",
         ),
       ),
       handshake: covered(
         test(
-          "tests/boundary/providers/RizinDebugSessionCoverage.part1.test.ts",
-          "times out startup through the frame wait when Rizin never emits a frame",
-        ),
-        test(
-          "tests/boundary/providers/RizinDebugSessionReviewRegressions.test.ts",
-          "rejects startup when Rizin exits immediately after its initial frame",
+          "tests/boundary/providers/RizinDebugSession.test.ts",
+          "reports the initial frame that Rizin emits before it accepts commands",
         ),
       ),
       operation: covered(
         test(
-          "tests/boundary/providers/RizinDebugSessionCoverage.part3.test.ts",
-          "correlates an injected command frame with its generated marker",
+          "tests/boundary/providers/RizinDebugSession.test.ts",
+          "uses an absolute target path and waits for Rizin's completion marker",
         ),
       ),
       cancel: covered(
@@ -2303,14 +2299,14 @@ export const PROVIDER_LIFECYCLE_COVERAGE: Readonly<
       ),
       cleanup: covered(
         test(
-          "tests/boundary/providers/RizinDebugSessionCoverage.part1.test.ts",
-          "retains owned fixture processes and files until a failed cleanup can complete",
+          "tests/boundary/providers/RizinDebugSessionCleanup.test.ts",
+          "retains a session whose owned cleanup is unverified and releases it on retry",
         ),
       ),
       retry: covered(
         test(
-          "tests/boundary/providers/RizinDebugSessionCoverage.part1.test.ts",
-          "retains close failures and resolves their owner after cleanup retry",
+          "tests/boundary/providers/RizinDebugSessionCleanup.test.ts",
+          "retains a session whose owned cleanup is unverified and releases it on retry",
         ),
       ),
     },
