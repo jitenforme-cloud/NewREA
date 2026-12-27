@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- List Express `app` and `Router` HTTP verb routes in `route_inventory` when the receiver is provably created from `express`. [#25677](https://github.com/morluto/rea/issues/25677).
+
 - Preserve cancellation and completed systemd journal header pages when the reader fails to close. Keep cleanup available for retry. [#1065](https://github.com/morluto/rea/issues/1065).
 
 - Honor cancellation while `inspect_keyed_archive` closes its bundle reader. Keep the decoded archive in the cancellation details and preserve pending cleanup if the close fails. [#1065](https://github.com/morluto/rea/issues/1065).

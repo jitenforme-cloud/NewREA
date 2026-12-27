@@ -38,7 +38,9 @@ import {
   semanticBindingLookupAt,
   type JavaScriptSemanticAnalysisState,
   type JavaScriptSemanticBindingState,
+  type JavaScriptSemanticEffectTiming,
   type JavaScriptSemanticMemberEffect,
+  type JavaScriptSemanticReferenceEffectFilter,
   type JavaScriptSemanticReferenceEffectsAtSite,
 } from "./javascriptSemanticState.js";
 import { semanticConsumerMemo } from "./javascriptSemanticConsumer.js";
@@ -732,6 +734,34 @@ export const bindingHasMemberWrites = (
   binding: JavaScriptSemanticBindingState,
 ): boolean => binding.memberWrites.length > 0;
 
+export const bindingHasMemberWritesMatching = (
+  binding: JavaScriptSemanticBindingState,
+  matches: (effectPath: JavaScriptSemanticPropertyPath) => boolean,
+): boolean => binding.memberWrites.some((effect) => matches(effect.path));
+
+export const bindingHasMemberWritesAtOrBefore = (
+  state: JavaScriptSemanticAnalysisState,
+  binding: JavaScriptSemanticBindingState,
+  site: t.Node,
+  paths: readonly (readonly string[])[],
+): boolean =>
+  binding.memberWrites.some(
+    (effect) =>
+      semanticEffectTiming(site, effect.node, state) !== "after" &&
+      paths.some((path) => semanticEffectPathMatches(effect.path, path)),
+  );
+
+export const bindingMemberWritesMatching = (
+  binding: JavaScriptSemanticBindingState,
+  matches: (effectPath: JavaScriptSemanticPropertyPath) => boolean,
+): readonly JavaScriptSemanticMemberEffect[] =>
+  binding.memberWrites.filter((effect) => matches(effect.path));
+
+export const bindingHasEscapesMatching = (
+  binding: JavaScriptSemanticBindingState,
+  matches: (effectPath: JavaScriptSemanticPropertyPath) => boolean,
+): boolean => binding.escapedPaths.some((effect) => matches(effect.path));
+
 export const bindingEffectsConfinedToReceiverCalls = (
   binding: JavaScriptSemanticBindingState,
   matchesCall: (node: t.Node) => boolean,
@@ -746,6 +776,30 @@ export const bindingHasEscapesOutside = (
   binding: JavaScriptSemanticBindingState,
   except: t.Node | undefined,
 ): boolean => binding.escapedPaths.some((effect) => effect.node !== except);
+
+export function* semanticBindingMemberWritesMayPrecede(
+  state: JavaScriptSemanticAnalysisState,
+  binding: JavaScriptSemanticBindingState,
+  site: t.Node,
+): Generator<JavaScriptSemanticMemberEffect> {
+  for (const effect of binding.memberWrites)
+    if (semanticEffectMayPrecede(state, site, effect.node)) yield effect;
+}
+
+export function* semanticBindingEscapesMayPrecede(
+  state: JavaScriptSemanticAnalysisState,
+  binding: JavaScriptSemanticBindingState,
+  site: t.Node,
+): Generator<
+  JavaScriptSemanticMemberEffect & {
+    readonly timing: JavaScriptSemanticEffectTiming;
+  }
+> {
+  for (const effect of binding.escapedPaths) {
+    const timing = semanticEffectTiming(site, effect.node, state);
+    if (timing !== "after") yield { ...effect, timing };
+  }
+}
 
 export function* semanticMemberWriteNodes(
   binding: JavaScriptSemanticBindingState,
@@ -1273,6 +1327,23 @@ export type SemanticAmbientRootPaths = (
   root: t.Node,
 ) => readonly (readonly (string | null)[])[];
 
+const completeMemberWritesCache = new WeakMap<
+  JavaScriptSemanticBindingState,
+  readonly JavaScriptSemanticMemberEffect[]
+>();
+const completeMemberWrites = (
+  state: JavaScriptSemanticAnalysisState,
+  binding: JavaScriptSemanticBindingState,
+): readonly JavaScriptSemanticMemberEffect[] => {
+  if (!state.memberMutationFactsComplete) return binding.memberWrites;
+  let snapshot = completeMemberWritesCache.get(binding);
+  if (snapshot === undefined) {
+    snapshot = [...binding.memberWrites];
+    completeMemberWritesCache.set(binding, snapshot);
+  }
+  return snapshot;
+};
+
 const visitSemanticReferenceEffectsAtSite = (
   state: JavaScriptSemanticAnalysisState,
   ambientPaths: SemanticAmbientRootPaths,
@@ -1284,6 +1355,7 @@ const visitSemanticReferenceEffectsAtSite = (
   ) => boolean,
   requestedPath?: JavaScriptSemanticPropertyPath,
   effectTiming: typeof semanticEffectTiming = semanticEffectTiming,
+  filter?: JavaScriptSemanticReferenceEffectFilter,
 ): Omit<JavaScriptSemanticReferenceEffectsAtSite, "effects"> => {
   const { root, path: inferredPath } = semanticReferenceRoot(referenceNode);
   const memberEffectsIndexed = state.memberMutationFactsComplete;
@@ -1326,8 +1398,15 @@ const visitSemanticReferenceEffectsAtSite = (
         return metadata;
     for (const node of state.bindingWrites.get(binding.bindingId) ?? [])
       if (!retain("binding-write", node)) return metadata;
-    for (const effect of binding.memberWrites)
-      if (!retain("member-write", effect.node, effect.path)) return metadata;
+    if (filter?.includeMemberWrites !== false)
+      for (const effect of completeMemberWrites(state, binding)) {
+        if (
+          filter?.memberWritePathMatches !== undefined &&
+          !filter.memberWritePathMatches(effect.path)
+        )
+          continue;
+        if (!retain("member-write", effect.node, effect.path)) return metadata;
+      }
     for (const effect of binding.escapedPaths)
       if (!retain("escape", effect.node, effect.path)) return metadata;
   } else if (lookup.kind === "ambient" || lookup.kind === "uncertain-ambient") {
@@ -1428,6 +1507,7 @@ export const semanticReferenceEffectsAtSite = (
   referenceNode: t.Node,
   requestedPath?: JavaScriptSemanticPropertyPath,
   effectTiming: typeof semanticEffectTiming = semanticEffectTiming,
+  filter?: JavaScriptSemanticReferenceEffectFilter,
 ): JavaScriptSemanticReferenceEffectsAtSite => {
   const effects: JavaScriptSemanticReferenceEffectsAtSite["effects"][number][] =
     [];
@@ -1442,6 +1522,7 @@ export const semanticReferenceEffectsAtSite = (
     },
     requestedPath,
     effectTiming,
+    filter,
   );
   return { ...metadata, effects };
 };

@@ -201,6 +201,57 @@ can differ from the routing base. Every affected occurrence keeps
 is explicitly a path-name heuristic; `page` uses page-file or structured/typed configuration support. Name-only
 `route`/`addRoute` calls remain `unknown` because they can also register server APIs.
 
+Express `app` and `Router` verb calls (`get`, `post`, `put`, `patch`, `delete`,
+`head`, `options`, `all`) with at least two arguments are reported as
+`router-call` candidates only when the receiver resolves through stable lexical
+initializers to an `express` factory (`express()` or `express.Router()` imported
+from `"express"` or loaded through an unmodified `require("express")`) and neither
+the receiver binding, that method property, nor the corresponding method slot on
+the exported method source (`express.application` for apps, and `express.Router`
+or `Router.prototype` for routers) can have been reassigned or exposed to unknown
+code before the route call. Express copies `application` verb methods onto each
+app as own properties when `express()` runs, so writes to
+`express.application.<verb>` only disqualify apps created after that write,
+whereas router verb lookups stay on the live `Router.prototype` chain. Reassigning
+an export property such as `express.Router` itself after the receiver was created, replacing a prototype
+container such as `express.application` after the instance was created, changing
+an unrelated prototype method or method slot, or calling an unchanged Express
+middleware helper such as `express.json()` does not disqualify the call. A helper
+slot on the mutable default / CommonJS export object (`import e from "express"`
+or `require("express")`) counts as unchanged only when no alias of that same
+export object has rewritten or exposed the helper property to unknown code
+before that specific helper call. A native ESM namespace import (`import * as ns
+from "express"`) reads frozen namespace snapshot properties that writes or
+escapes of the default export object do not modify, so those checks apply to
+namespace imports separately when static imports use native ESM semantics. In
+CommonJS loader contexts (such as `.cts`) namespace imports resolve to the
+CommonJS export object and follow the mutable export object checks above.
+CommonJS-lowered imports (such as `import { Router } from "express"` in `.cts`)
+must still resolve to an unchanged `require("express")` slot at the factory call
+site. A namespace import (`import * as express from "express"`) supports
+`express.Router()` directly, but is treated as a callable `express()` app factory
+only when CommonJS loader evidence shows it is not a native ESM namespace object. Factory provenance requires a single module or `require` origin: factories
+whose `Router` export can have been rewritten before the factory call, or whose
+factory binding has local or conditional alternatives alongside a candidate
+`require`, remain unproven. Factories whose `Router` export can have been
+rewritten before capture or call — directly, through another alias, through a
+shared `require("express")` cache reference, or after an earlier escape of the
+export object to unknown code — also remain unproven, while escapes from prior
+unmodified Express factory calls and writes to unrelated export properties do
+not disqualify them. Supported literal paths must start with `/` (slashless
+Express verb literals remain unknown rather than gaining a leading slash);
+non-literal paths on proven Express receivers remain explicit `router-call`
+unknowns and own their nested literal fragments plus reaching literal
+initializer/reference sources of dynamic path identifiers so stale values from
+earlier assignments do not surface as generic route constants; assignments that
+cannot precede the route call are not treated as reaching sources. Settings getters such as `app.get("title")`,
+single-argument calls such as `app.get("/x")`, `axios.get("/x")`, unproven
+receivers, `app.use` mount prefixes, and `__importDefault(require("express"))`
+interop wrappers do not produce these routes. `app.route('/x')` keeps its
+name-based `router-call` behavior rather than being emitted a second time by verb
+matching; separate registration statements at the same path stay separate
+occurrences of one route pattern.
+
 Next page-source segments keep their filename spelling when converted to route
 patterns. Next's [page-path conversion](https://github.com/vercel/next.js/blob/v16.4.2/packages/next/src/shared/lib/page-path/absolute-path-to-page.ts#L21-L39)
 removes page extensions and the `index` tail without URI-decoding segments, so
