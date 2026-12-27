@@ -39,6 +39,7 @@ export interface BinarySessionOpenOptions {
   readonly targetKind?: BinaryTarget["kind"];
   readonly loadSelection?: NativeLoadSelection;
   readonly dsymPath?: string;
+  readonly pdbPath?: string;
   readonly espFlash?: EspFlashSelection;
   readonly functionBounds?: FunctionBoundsSelection;
   readonly snapshot?: AnalysisSnapshot;
@@ -94,6 +95,7 @@ export const resolveSessionOpen = async (
       ? {}
       : { loadSelection: options.loadSelection }),
     ...(options.dsymPath === undefined ? {} : { dsymPath: options.dsymPath }),
+    ...(options.pdbPath === undefined ? {} : { pdbPath: options.pdbPath }),
     ...(options.espFlash === undefined ? {} : { espFlash: options.espFlash }),
     ...(options.functionBounds === undefined
       ? {}
@@ -139,6 +141,14 @@ export const validateResolvedSessionTarget = (
   return { ok: true, value: { target, route, sameTarget } };
 };
 
+const pdbCompanionKey = (target: BinaryTarget): string | undefined =>
+  target.format === "pe" && target.pdbCompanion !== undefined
+    ? JSON.stringify([
+        target.pdbCompanion.sourcePath,
+        target.pdbCompanion.sha256,
+      ])
+    : undefined;
+
 const sameSessionTarget = (
   current: BinaryTarget | undefined,
   target: BinaryTarget,
@@ -148,6 +158,7 @@ const sameSessionTarget = (
   (current.sourcePath ?? current.path) === (target.sourcePath ?? target.path) &&
   artifactTargetSelectedPath(current) === artifactTargetSelectedPath(target) &&
   sameFunctionBounds(current.functionBounds, target.functionBounds) &&
+  pdbCompanionKey(current) === pdbCompanionKey(target) &&
   snapshotMatchesTarget(snapshotTarget(current), target);
 
 interface ValidateSnapshotInput {
