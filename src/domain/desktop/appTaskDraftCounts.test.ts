@@ -1,6 +1,131 @@
 import { describe, expect, it } from "vitest";
 
-import { passing, pointerOf, xml, xmlDraft } from "./appTaskDraft.fixture.js";
+import {
+  draftFile,
+  jsonStateArchive,
+  passing,
+  pointerOf,
+  xml,
+  xmlDraft,
+} from "./appTaskDraft.fixture.js";
+
+describe("bulk edits beyond the draft's suggestion limit", () => {
+  it("checks a cleared list inside a ZIP even when ten fields change", () => {
+    const file = "Documents/notes.zip";
+    const archive = (value: string, inbox: string[]) =>
+      jsonStateArchive({
+        ...Object.fromEntries(
+          Array.from({ length: 10 }, (_, i) => [`field${String(i)}`, value]),
+        ),
+        inbox,
+      });
+    const after = archive("new", []);
+    const { suggested, guards } = draftFile(
+      file,
+      "zip",
+      archive("old", ["a"]),
+      after,
+    );
+    const accepts = (view: typeof after) =>
+      passing(file, view, [...suggested, ...guards], "zip").every(Boolean);
+    expect(accepts(after)).toBe(true);
+    expect(accepts(archive("new", ["a"]))).toBe(false);
+    expect(accepts(archive("old", []))).toBe(false);
+    expect(suggested).toHaveLength(10);
+  });
+
+  it("keeps the count of a cleared list when another list grows", () => {
+    const file = "Documents/notes.json";
+    const fields = (value: string) =>
+      Object.fromEntries(
+        Array.from({ length: 8 }, (_, i) => [`field${String(i)}`, value]),
+      );
+    const before = { ...fields("old"), inbox: ["a"], saved: ["b"] };
+    const after = { ...fields("new"), inbox: [], saved: ["b", "a"] };
+    const { suggested, guards } = draftFile(file, "json", before, after);
+    const accepts = (view: typeof before) =>
+      passing(file, view, [...suggested, ...guards], "json").every(Boolean);
+    expect(accepts(after)).toBe(true);
+    expect(accepts({ ...after, inbox: before.inbox })).toBe(false);
+    expect(accepts({ ...after, saved: ["b", "a", "extra"] })).toBe(false);
+    expect(suggested).toHaveLength(10);
+  });
+
+  it.each(["json", "zip", "xml"] as const)(
+    "keeps a %s total when an import spans more kinds than count slots",
+    (format) => {
+      const file = `Documents/board.${format}`;
+      const board = (length: number) => {
+        const cards = Array.from({ length }, (_, i) => ({
+          id: `card-${String(i)}`,
+          type: ["note", "task", "link"][i % 3]!,
+        }));
+        if (format === "zip") return jsonStateArchive(cards);
+        if (format === "json") return cards;
+        return xml(
+          `<board>${cards.map(({ id, type }) => `<card id="${id}" type="${type}"/>`).join("")}</board>`,
+        );
+      };
+      const { suggested, guards } = draftFile(
+        file,
+        format,
+        board(1),
+        board(16),
+      );
+      const accepts = (n: number) =>
+        passing(file, board(n), [...suggested, ...guards], format).every(
+          Boolean,
+        );
+      expect(accepts(16)).toBe(true);
+      expect(accepts(15)).toBe(false);
+      expect(accepts(17)).toBe(false);
+      expect(suggested.length).toBeLessThanOrEqual(10);
+    },
+  );
+
+  it.each([
+    ["json", 1, 16, 15],
+    ["json", 16, 1, 0],
+    ["zip", 1, 16, 15],
+    ["zip", 16, 1, 0],
+    ["xml", 1, 16, 15],
+    ["xml", 16, 1, 0],
+  ] as const)(
+    "checks a %s list edited from %i to %i notes against a replay with %i",
+    (format, seed, end, wrong) => {
+      const file = `Documents/notes.${format}`;
+      const notes = (length: number) => {
+        const records = Array.from({ length }, (_, i) => ({
+          id: `note-${String(i)}`,
+          title: `Note ${String(i)}`,
+        }));
+        if (format === "zip") return jsonStateArchive({ notes: records });
+        return format === "json"
+          ? { notes: records }
+          : xml(
+              `<notes>${records.map(({ id, title }) => `<note id="${id}" title="${title}"/>`).join("")}</notes>`,
+            );
+      };
+      const { suggested, guards } = draftFile(
+        file,
+        format,
+        notes(seed),
+        notes(end),
+      );
+      const accepts = (n: number) =>
+        passing(file, notes(n), [...suggested, ...guards], format).every(
+          Boolean,
+        );
+      expect(accepts(end)).toBe(true);
+      expect(accepts(seed)).toBe(false);
+      expect(accepts(wrong)).toBe(false);
+      expect(suggested).toHaveLength(10);
+      expect(suggested).toContainEqual(
+        expect.objectContaining({ kind: "member_count", equals: end }),
+      );
+    },
+  );
+});
 
 const flowchart = (
   checked: { text: string; corner: string; width: string },
